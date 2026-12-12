@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable
 
 from store import StoreError, UserContextStore, now_iso, normalize_qq, qq_user_hash
 
-MAX_MEMORY_CHARS = 16000
+MAX_MEMORY_CHARS = 6000
 MAX_GUIDANCE_CHARS = 10000
 MAX_BATCH_RECORDS = 100
 
@@ -62,6 +62,10 @@ def _system_prompt(is_owner: bool) -> str:
             "保留旧记忆中仍然有效的内容，去重并处理明确的新旧冲突。"
             "用户原话是事实依据，机器人回复只能用于理解上下文，不能当成用户事实。"
             "不得编造，不得把临时情绪固化成长期性格。"
+            "user_memory 必须精简，控制在 2500 字符以内：只保留结论性的偏好、习惯和稳定事实，"
+            "按条目成句书写；逐条事件流水、时间线、操作过程、任务编号、一次性的调试细节一律不写入；"
+            "旧记忆若已堆成事件流水，合并时删减成结论。"
+            "owner_guidance 只保留判断原则和行为规矩，同样要精简。"
         )
     return (
         "你负责整理普通用户与机器人的长期记忆。只输出 JSON 对象，字段为 "
