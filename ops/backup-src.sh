@@ -10,7 +10,7 @@ OPS=/home/ubuntu/ops
 rsync -a --delete --exclude .git --exclude __pycache__ --exclude '*.pyc' --exclude '*.bak*' --exclude assets --exclude '*.log' "$SRC/" "$DST/plugins/"
 
 # 2. ops mirror (tooling + docs; no runtime artifacts, no backups)
-rsync -a --delete --exclude .git --exclude __pycache__ --exclude '*.pyc' --exclude '*.bak*' --exclude 'drop/' --exclude '*.log' --exclude '*.db' --exclude '*.pid' "$OPS/" "$DST/ops/"
+rsync -a --delete --exclude .git --exclude __pycache__ --exclude '*.pyc' --exclude '*.bak*' --exclude 'drop/' --exclude '*.log' --exclude '*.db' --exclude '*.pid' --exclude 'llm_activity.json' --exclude '.recovery-state.json' --exclude '.recover-snowluma.lock' "$OPS/" "$DST/ops/"
 
 # 3. helper scripts living in home root
 for f in /home/ubuntu/deploy.sh /home/ubuntu/grab.py /home/ubuntu/backup-data.sh /home/ubuntu/backup-memory.sh /home/ubuntu/backup-src.sh /home/ubuntu/notify.sh /home/ubuntu/set_mute.py /home/ubuntu/update_prefs.py /home/ubuntu/inspect_fu.py /home/ubuntu/patch_comment.py /home/ubuntu/patch_gate.py /home/ubuntu/patch_veto.py; do

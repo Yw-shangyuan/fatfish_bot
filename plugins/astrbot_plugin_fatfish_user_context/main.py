@@ -17,6 +17,7 @@ if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
 
 from export import export_user  # noqa: E402
+from activity import ActivityTracker  # noqa: E402
 from memory import MemoryConsolidator  # noqa: E402
 from store import (  # noqa: E402
     StoreError,
@@ -30,16 +31,23 @@ from store import (  # noqa: E402
 PLUGIN_NAME = "astrbot_plugin_fatfish_user_context"
 DEFAULT_DATA_DIR = "/home/ubuntu/AstrBot/data/fatfish_user_context"
 DEFAULT_EXPORT_DIR = "/home/ubuntu/exports/fatfish_user_context"
+DEFAULT_ACTIVITY_FILE = "/home/ubuntu/ops/llm_activity.json"
+DEFAULT_DEADLINE_SEC = 150
 DEFAULT_PERSONA_ID = "宇文尚元的蓝色大肥鱼"
 REQUEST_INJECTED_ATTR = "_fatfish_user_context_injected"
 KB_STATE_KEY = "fatfish_user_context_kb_state"
+DEADLINE_NOTE = (
+    "\n\n[处理时间已达上限] 本次请求已超过总时长预算。"
+    "请立即基于已经获取到的信息给出最终回答，不要再调用任何工具；"
+    "信息不足时直接说明缺少哪一部分，不要继续检索。"
+)
 
 
 @register(
     PLUGIN_NAME,
     "FatFish",
     "按 QQ 用户加载独立介绍、长期记忆和知识库配置",
-    "0.2.0",
+    "0.3.0",
 )
 class FatFishUserContext(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
@@ -51,6 +59,15 @@ class FatFishUserContext(Star):
         self._core_sync_lock = asyncio.Lock()
         self._kb_lock = asyncio.Lock()
         self._memory_daily_task = None
+        try:
+            deadline_sec = int(self.config.get("llm_total_deadline_sec", DEFAULT_DEADLINE_SEC))
+        except (TypeError, ValueError):
+            deadline_sec = DEFAULT_DEADLINE_SEC
+        self.activity = ActivityTracker(
+            str(self.config.get("activity_file") or DEFAULT_ACTIVITY_FILE),
+            deadline_sec=deadline_sec,
+            enabled=bool(self.config.get("activity_enable", True)),
+        )
         self.memory_consolidator = MemoryConsolidator(
             self.store,
             context=self.context,
@@ -238,8 +255,28 @@ class FatFishUserContext(Star):
                 name="fatfish-user-memory-daily",
             )
 
+    async def _activity_enter(self, event: AstrMessageEvent) -> None:
+        try:
+            await asyncio.to_thread(
+                self.activity.enter,
+                event.unified_msg_origin,
+                private=not bool(event.get_group_id()),
+            )
+        except Exception as exc:
+            logger.warning(f"[activity] 记录请求开始失败：{type(exc).__name__}: {exc}")
+
+    async def _activity_llm_round(self, event: AstrMessageEvent) -> bool:
+        """Advance the round counter and report whether the budget is exhausted."""
+        try:
+            await asyncio.to_thread(self.activity.llm_round, event.unified_msg_origin)
+            return await asyncio.to_thread(self.activity.over_deadline, event.unified_msg_origin)
+        except Exception as exc:
+            logger.warning(f"[activity] 记录模型轮次失败：{type(exc).__name__}: {exc}")
+            return False
+
     @filter.on_waiting_llm_request()
     async def prepare_llm_request(self, event: AstrMessageEvent) -> None:
+        await self._activity_enter(event)
         try:
             await self._apply_kb(event)
         except Exception as exc:
@@ -249,15 +286,40 @@ class FatFishUserContext(Star):
                 exc_info=True,
             )
 
+    async def _degrade_tools(self, event: AstrMessageEvent, req: ProviderRequest) -> None:
+        """Strip this round's tools so the model must answer with what it has."""
+        try:
+            if getattr(req, "func_tool", None) is not None:
+                req.func_tool = None
+            if DEADLINE_NOTE.strip() not in (req.system_prompt or ""):
+                req.system_prompt = f"{req.system_prompt or ''}{DEADLINE_NOTE}"
+            await asyncio.to_thread(self.activity.mark_degraded, event.unified_msg_origin)
+            logger.warning(
+                "[activity] 会话 %s 超过总时长上限，已剥除本轮工具并要求直接作答",
+                event.unified_msg_origin,
+            )
+        except Exception as exc:
+            logger.warning(f"[activity] 降级处理失败：{type(exc).__name__}: {exc}")
+
+    async def _activity_finish(self, event: AstrMessageEvent) -> None:
+        try:
+            await asyncio.to_thread(self.activity.finish, event.unified_msg_origin)
+        except Exception as exc:
+            logger.warning(f"[activity] 记录请求结束失败：{type(exc).__name__}: {exc}")
+
     @filter.on_llm_request()
     async def inject_user_context(
         self,
         event: AstrMessageEvent,
         req: ProviderRequest,
     ) -> None:
+        expired = await self._activity_llm_round(event)
+        if expired:
+            await self._degrade_tools(event, req)
         try:
             await self._apply_kb(event)
         except Exception as exc:
+            await self._activity_finish(event)
             event.stop_event()
             logger.error(
                 f"[user_context] 请求前知识库配置失败，已停止本次请求：{exc}",
@@ -302,8 +364,33 @@ class FatFishUserContext(Star):
         if overlay:
             req.system_prompt = f"{req.system_prompt or ''}{overlay}"
 
+    @filter.on_using_llm_tool()
+    async def track_tool_start(self, event: AstrMessageEvent, *args) -> None:
+        tool = args[0] if args else None
+        name = getattr(tool, "name", None) or type(tool).__name__
+        try:
+            await asyncio.to_thread(
+                self.activity.tool_start,
+                event.unified_msg_origin,
+                str(name),
+            )
+        except Exception as exc:
+            logger.warning(f"[activity] 记录工具开始失败：{type(exc).__name__}: {exc}")
+
+    @filter.on_llm_tool_respond()
+    async def track_tool_done(self, event: AstrMessageEvent, *args) -> None:
+        try:
+            await asyncio.to_thread(self.activity.tool_done, event.unified_msg_origin)
+        except Exception as exc:
+            logger.warning(f"[activity] 记录工具结束失败：{type(exc).__name__}: {exc}")
+
+    @filter.on_agent_done()
+    async def track_agent_done(self, event: AstrMessageEvent, *args) -> None:
+        await self._activity_finish(event)
+
     @filter.after_message_sent()
     async def capture_memory(self, event: AstrMessageEvent) -> None:
+        await self._activity_finish(event)
         if not self._memory_enabled():
             return
         qq = self._event_qq(event)

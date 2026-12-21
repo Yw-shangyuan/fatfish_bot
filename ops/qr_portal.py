@@ -33,6 +33,8 @@ KIT_DIR = "/home/ubuntu/ops/kit"
 GRAB_SH = "/home/ubuntu/ops/grab-screen.sh"
 QR_PNG = "/tmp/fish_qr.png"
 CORE_RESTART_SH = "/home/ubuntu/ops/restart_astrbot.sh"
+ACTIVITY_FILE = "/home/ubuntu/ops/llm_activity.json"
+SNOW_RESTART_LOG = "/home/ubuntu/ops/restart-snowluma.log"
 _grab_lock = threading.Lock()
 GATES = {  # key -> (label, file, action prefix uses key)
     "qq": ("QQ 闸门（消息全哑，零 token）", MUTE_DIR + "/qq_mute"),
@@ -44,6 +46,8 @@ EXTRA_ACTIONS = {}  # name -> callable(); add future buttons here
 LOGIN_API = "http://127.0.0.1:3000/get_login_info"
 ONEBOT_CFG = "/srv/snowluma/data/config/onebot.json"
 RESTART_COOLDOWN = 60.0
+SNOW_VERIFY_SEC = 120
+QR_REFRESH_COOLDOWN = 5.0
 _state = {"last_restart": 0.0, "note": ""}
 PANEL_LOG = "/home/ubuntu/ops/panel.log"
 MEMORY_DATA_DIR = "/home/ubuntu/AstrBot/data/fatfish_user_context"
@@ -166,17 +170,86 @@ def hms(seconds):
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+def container_started_at():
+    """Return the SnowLuma container start timestamp, or None when unavailable."""
+    try:
+        r = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.StartedAt}}", "snowluma"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return (r.stdout or "").strip() or None
+    except Exception:
+        return None
+
+
+def _verify_restart(before):
+    """Wait for the container start time to change, then record the real outcome."""
+    stop = time.time() + SNOW_VERIFY_SEC
+    while time.time() < stop:
+        time.sleep(3)
+        current = container_started_at()
+        if current and current != before:
+            _state["restart_result"] = {
+                "ok": True,
+                "detail": f"已确认容器重启，新进程启动于 {current}",
+                "ts": time.time(),
+            }
+            panel_log("restart_verified", started_at=current)
+            return
+    _state["restart_result"] = {
+        "ok": False,
+        "detail": "等待超时：容器启动时间未变化，重启很可能没有成功",
+        "ts": time.time(),
+    }
+    panel_log("restart_verify_timeout")
+
+
 def restart_protocol():
     left = RESTART_COOLDOWN - (time.time() - _state["last_restart"])
     if left > 0:
         return f"冷却中，请 {int(left)}s 后再试"
     _state["last_restart"] = time.time()
-    subprocess.Popen(
-        ["docker", "restart", "-t", "5", "snowluma"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    return "已重启（约40秒）。注意：若重启前在线且未勾选自动登录，需重新扫码"
+    before = container_started_at()
+    try:
+        log = open(SNOW_RESTART_LOG, "a", encoding="utf-8")
+        log.write(f"\n=== {time.strftime('%Y-%m-%dT%H:%M:%S%z')} restart ===\n")
+        log.flush()
+        subprocess.Popen(
+            ["docker", "restart", "-t", "5", "snowluma"],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    except OSError as exc:
+        _state["restart_result"] = {
+            "ok": False,
+            "detail": f"重启命令未能启动：{type(exc).__name__}",
+            "ts": time.time(),
+        }
+        panel_log("restart_error", detail=str(exc))
+        return _state["restart_result"]["detail"]
+    _state["restart_result"] = {
+        "ok": None,
+        "detail": "重启进行中，正在等待容器启动时间变化…",
+        "ts": time.time(),
+    }
+    threading.Thread(target=_verify_restart, args=(before,), daemon=True).start()
+    panel_log("restart_issued", before=before or "")
+    return "已下达重启（约40秒生效）。重启不会恢复失效的登录，仍需重新扫码"
+
+
+def refresh_qr():
+    """Ask the server grabber to dismiss the dialog, refresh and capture a code."""
+    left = QR_REFRESH_COOLDOWN - (time.time() - _state.get("last_qr_refresh", 0.0))
+    if left > 0:
+        return f"冷却中，请 {int(left)}s 后再试"
+    _state["last_qr_refresh"] = time.time()
+    png = grab_qr()
+    panel_log("qr_refresh", bytes=len(png) if png else 0)
+    if png is None:
+        return "取码失败：截图脚本未产出图片（登录窗口可能不在预期位置）"
+    return f"已刷新并抓取二维码（{len(png)} 字节），点「取最新码」查看"
 
 
 def grab_qr():
@@ -254,16 +327,102 @@ def core_uptime():
         return None
 
 
+def phase_label(entry):
+    """Render one active request's current stage as a short Chinese label."""
+    phase = str(entry.get("phase") or "")
+    if phase == "waiting_llm":
+        return "等待模型排队"
+    if phase == "tool":
+        return f"执行工具 {entry.get('tool') or '未知'}"
+    if phase == "tool_result":
+        return "工具已返回"
+    if phase == "llm":
+        try:
+            rounds = int(entry.get("rounds", 0) or 0)
+        except (TypeError, ValueError):
+            rounds = 0
+        return f"模型第 {rounds} 轮"
+    return phase or "未知阶段"
+
+
+def activity_view():
+    """Summarize the plugin's request tracker for the poller payload.
+
+    Missing or unreadable files simply read as idle, so the panel never
+    blocks on the tracker. Stale entries are dropped using the age written
+    by the plugin itself.
+    """
+    try:
+        with open(ACTIVITY_FILE, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    now = time.time()
+    try:
+        cutoff = float(payload.get("stale_after") or 0)
+    except (TypeError, ValueError):
+        cutoff = 0.0
+    try:
+        deadline = int(payload.get("deadline_sec") or 0)
+    except (TypeError, ValueError):
+        deadline = 0
+    if cutoff <= 0:
+        cutoff = float(3 * max(deadline, 1))
+    ages = []
+    for entry in (payload.get("active") or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            age = now - float(entry.get("started", now))
+        except (TypeError, ValueError):
+            continue
+        if age > cutoff:
+            continue
+        ages.append((age, entry))
+    last = payload.get("last") if isinstance(payload.get("last"), dict) else None
+    summary = {
+        "count": len(ages),
+        "worst": None,
+        "label": "",
+        "deadline": deadline,
+        "last_duration": None,
+        "last_rounds": None,
+    }
+    if ages:
+        worst_age, worst_entry = max(ages, key=lambda item: item[0])
+        summary["worst"] = round(worst_age, 1)
+        summary["label"] = phase_label(worst_entry)
+    if last:
+        summary["last_duration"] = last.get("duration")
+        try:
+            summary["last_rounds"] = int(last.get("rounds", 0) or 0)
+        except (TypeError, ValueError):
+            summary["last_rounds"] = None
+    return summary
+
+
 def status_json():
     """Compact payload for the page poller (GET /{token}/status)."""
     st = core_status()
     up = core_uptime() if st == "active" else None
+    info = activity_view() or {}
+    rr = _state.get("restart_result") or {}
     return json.dumps(
         {
             "a": st,
             "u": up,
             "r": round(_state.get("last_core_restart", 0.0), 1),
             "s": round(time.time(), 1),
+            "k": info.get("count", 0),
+            "e": info.get("worst"),
+            "g": info.get("label", ""),
+            "d": info.get("deadline", 0),
+            "l": info.get("last_duration"),
+            "o": info.get("last_rounds"),
+            "n": rr.get("detail", ""),
+            "q": rr.get("ok"),
         }
     )
 
@@ -288,6 +447,8 @@ def run_action(name, form):
         return "已开闸"
     if name == "restart":
         return restart_protocol()
+    if name == "qr_refresh":
+        return refresh_qr()
     if name == "core_restart":
         return core_restart()
     if name in EXTRA_ACTIONS:
@@ -334,7 +495,7 @@ def tools_card(token):
 def live_js(token):
     """Poll status independently and submit actions without blocking the page."""
     return (
-"<script>(function(){\nvar S='" + "/" + token + "/status" + "';\nvar A='" + "/" + token + "/act" + '\';\nvar lastAction=0;\nvar polling=false;\nfunction G(i){return document.getElementById(i);}\nfunction pad(n){return (n<10?\'0\':\'\')+n;}\nfunction fmt(s){if(s==null)return\'—\';var h=Math.floor(s/3600);return h+\':\'+pad(Math.floor(s%3600/60))+\':\'+pad(s%60);}\nfunction sendAction(name){\n  var body=new URLSearchParams();\n  body.set(\'act\',name);\n  fetch(A,{method:\'POST\',headers:{\'Content-Type\':\'application/x-www-form-urlencoded;charset=UTF-8\'},body:body.toString(),cache:\'no-store\',keepalive:true,credentials:\'same-origin\'}).catch(function(){});\n}\ndocument.addEventListener(\'click\',function(ev){\n  var b=ev.target.closest(\'button[name="act"][form="panel"]\');\n  if(!b||ev.defaultPrevented)return;\n  ev.preventDefault();\n  if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;\n  var now=Date.now();\n  if(now-lastAction<1500)return;\n  lastAction=now;\n  sendAction(b.value);\n  var n=G(\'actionnote\');\n  if(n){n.style.display=\'block\';n.textContent=\'已尝试下发指令，实际状态以页面显示为准。\';}\n});\nvar panel=document.getElementById(\'panel\');\nif(panel){panel.addEventListener(\'submit\',function(ev){ev.preventDefault();});}\nfunction tick(){\n  if(polling)return;\n  polling=true;\n  var controller=new AbortController();\n  var timer=setTimeout(function(){controller.abort();},4000);\n  fetch(S,{cache:\'no-store\',signal:controller.signal,credentials:\'same-origin\'})\n  .then(function(r){return r.json();})\n  .then(function(j){\n    var map={active:\'🟢 运行中\',activating:\'🟡 启动中\',inactive:\'🔴 已停止\',failed:\'🔴 failed\',unknown:\'⚪ 未知\'};\n    var d=G(\'astdot\'),u=G(\'astup\'),h=G(\'asthint\');\n    if(d)d.textContent=map[j.a]||(\'🔴 \'+j.a);\n    if(u)u.textContent=j.a===\'active\'?fmt(j.u):\'—\';\n    var t=\'\';\n    if(j.r&&(j.s-j.r)<60){\n      if(j.a!==\'active\'&&j.s<j.r+25){t=\'🔄 重启进行中… 约剩 \'+Math.max(0,Math.ceil(j.r+25-j.s))+\' 秒\';}\n      else if(j.a===\'active\'&&j.u!=null&&j.u<=45){t=\'✅ 重启完成，新进程已运行 \'+fmt(j.u);}\n    }\n    if(h){h.style.display=t?\'block\':\'none\';h.textContent=t;}\n  })\n  .catch(function(){var d=G(\'astdot\');if(d)d.textContent=\'⚪ 连接失败\';})\n  .finally(function(){clearTimeout(timer);polling=false;setTimeout(tick,2000);});\n}\ntick();\n})();</script>'
+"<script>(function(){\nvar S='" + "/" + token + "/status" + "';\nvar A='" + "/" + token + "/act" + '\';\nvar lastAction=0;\nvar polling=false;\nfunction G(i){return document.getElementById(i);}\nfunction pad(n){return (n<10?\'0\':\'\')+n;}\nfunction fmt(s){if(s==null)return\'—\';var h=Math.floor(s/3600);return h+\':\'+pad(Math.floor(s%3600/60))+\':\'+pad(s%60);}\nfunction sendAction(name){\n  var body=new URLSearchParams();\n  body.set(\'act\',name);\n  fetch(A,{method:\'POST\',headers:{\'Content-Type\':\'application/x-www-form-urlencoded;charset=UTF-8\'},body:body.toString(),cache:\'no-store\',keepalive:true,credentials:\'same-origin\'}).catch(function(){});\n}\ndocument.addEventListener(\'click\',function(ev){\n  var b=ev.target.closest(\'button[name="act"][form="panel"]\');\n  if(!b||ev.defaultPrevented)return;\n  ev.preventDefault();\n  if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;\n  var now=Date.now();\n  if(now-lastAction<1500)return;\n  lastAction=now;\n  sendAction(b.value);\n  var n=G(\'actionnote\');\n  if(n){n.style.display=\'block\';n.textContent=\'已尝试下发指令，实际状态以页面显示为准。\';}\n});\nvar panel=document.getElementById(\'panel\');\nif(panel){panel.addEventListener(\'submit\',function(ev){ev.preventDefault();});}\nfunction tick(){\n  if(polling)return;\n  polling=true;\n  var controller=new AbortController();\n  var timer=setTimeout(function(){controller.abort();},4000);\n  fetch(S,{cache:\'no-store\',signal:controller.signal,credentials:\'same-origin\'})\n  .then(function(r){return r.json();})\n  .then(function(j){\n    var map={active:\'🟢 运行中\',activating:\'🟡 启动中\',inactive:\'🔴 已停止\',failed:\'🔴 failed\',unknown:\'⚪ 未知\'};\n    var d=G(\'astdot\'),u=G(\'astup\'),h=G(\'asthint\');\n    if(d)d.textContent=map[j.a]||(\'🔴 \'+j.a);\n    if(u)u.textContent=j.a===\'active\'?fmt(j.u):\'—\';\n    var t=\'\';\n    if(j.r&&(j.s-j.r)<60){\n      if(j.a!==\'active\'&&j.s<j.r+25){t=\'🔄 重启进行中… 约剩 \'+Math.max(0,Math.ceil(j.r+25-j.s))+\' 秒\';}\n      else if(j.a===\'active\'&&j.u!=null&&j.u<=45){t=\'✅ 重启完成，新进程已运行 \'+fmt(j.u);}\n    }\n    if(h){h.style.display=t?\'block\':\'none\';h.textContent=t;}\n    var th=G(\'thline\');\n    if(th){\n      var tt=\'\';\n      if(j.k>0){tt=\'🤔 处理中 \'+j.k+\' 个请求，最久 \'+Math.round(j.e)+\'s（\'+j.g+\'）\';if(j.d&&j.e>=j.d){tt+=\' · 已达总时长上限\';}th.style.color=(j.d&&j.e>=j.d)?\'#ff8a8a\':\'#ffd479\';}\n      else if(j.l!=null){tt=\'🫧 空闲 · 上次回答 \'+Math.round(j.l)+\'s（\'+j.o+\' 轮模型往返）\';th.style.color=\'#8fb0c8\';}\n      else{tt=\'🫧 空闲 · 暂无请求记录\';th.style.color=\'#8fb0c8\';}\n      th.style.display=\'block\';th.textContent=tt;\n    }\n    var sn=G(\'snhint\');\n    if(sn){\n      if(j.n){sn.style.display=\'block\';sn.textContent=\'SnowLuma：\'+j.n;sn.style.color=(j.q===false)?\'#ff8a8a\':((j.q===true)?\'#9be29b\':\'#ffd479\');}\n      else{sn.style.display=\'none\';}\n    }\n  })\n  .catch(function(){var d=G(\'astdot\');if(d)d.textContent=\'⚪ 连接失败\';})\n  .finally(function(){clearTimeout(timer);polling=false;setTimeout(tick,2000);});\n}\ntick();\n})();</script>'
     )
 
 def memory_card():
@@ -357,15 +518,20 @@ def page(token, note):
         login_card += "<div>肥鱼在线，无需登录</div>"
     else:
         login_card += (
-            "<div>离线待扫码：点「取最新码」（服务器会自动点刷新再截图），"
-            "手机 QQ 对准扫图即可。<br>图约 1 分钟过期，过期就回到面板再点一次。"
-            "</div>"
+            "<div>离线待扫码：先点「刷新登录二维码」（服务器会自动关掉过期弹窗再点刷新并截图），"
+            "再点「取最新码」，手机 QQ 对准扫图即可。<br>图约 1 分钟过期，过期就回到面板再点一次。"
+            "<br>登录失效（s20）只能重新扫码，重启 SnowLuma 不会恢复登录。</div>"
             f'<div class="b"><a href="/{token}/qr.png" target=_blank>'
             '<button type=button>📷 取最新码</button></a>'
-            '<button name="act" value="restart" form="panel">'
-            "🔁 重启 SnowLuma 换码</button></div>"
+            '<button name="act" value="qr_refresh" form="panel" data-confirm="确定让服务器点击刷新并重新截图？">'
+            "🔄 刷新登录二维码</button>"
+            '<button name="act" value="restart" form="panel"'
+            ' data-confirm="确定重启 SnowLuma？登录失效时重启无效，仍需扫码，且会中断连接约40秒">'
+            "🔁 重启 SnowLuma</button></div>"
         )
-    login_card += "</div>"
+    login_card += (
+        '<div id="snhint" style="display:none;margin-top:6px"></div></div>'
+    )
     st = core_status()
     up = core_uptime() if st == "active" else None
     core_dot = (
@@ -380,6 +546,7 @@ def page(token, note):
         + (hms(up) if up is not None else "—")
         + '</span></div>'
         '<div id="asthint" style="display:none;color:#ffd479"></div>'
+        '<div id="thline" style="display:none;margin-top:4px"></div>'
         '<div class="b"><button name="act" value="core_restart" form="panel"'
         ' data-confirm="确定重启 AstrBot？消息将中断约10~30秒">'
         "🔁 重启 AstrBot</button></div></div>"

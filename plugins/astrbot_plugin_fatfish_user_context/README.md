@@ -23,6 +23,16 @@ backups/owner_guidance/
 
 `core.md` 是主人格的唯一人工编辑源。插件加载完成或执行 `/qq人格重载` 时，会将该文件同步到 `persona_id` 指定的 AstrBot 人格。同步前会在 `backups/persona` 保存旧版本。所有使用该人格的会话都会受到影响。
 
+## 请求活动跟踪与总时长上限
+
+插件在每次请求的关键阶段把状态写入 `activity_file`（默认 `/home/ubuntu/ops/llm_activity.json`），供 8765 面板读取，用来区分“仍在处理”和“已经卡住”。文件只包含会话摘要哈希、阶段名、模型往返轮数和时间戳，不含原始 UMO、QQ 号、用户原话或模型回复。
+
+阶段取值：`waiting_llm`（等待排队）、`llm`（模型往返）、`tool`（正在执行某个工具）、`tool_result`（工具已返回）。请求结束由 `on_agent_done` 与 `after_message_sent` 双路收尾；若两条都没走到，条目会在超过 `stale_after` 后被丢弃，不会长期挂在面板上。
+
+`llm_total_deadline_sec` 是单次提问的总时长上限。超出后插件在下一次 `on_llm_request` 把 `req.func_tool` 置空并追加要求直接作答的系统提示，让本轮必须以已有信息给出结论，从而终止无限的工具循环。核心代码本身也用同一手段停用工具（`tool_loop_agent_runner.py:1166`），因此该做法与框架一致。设为 0 表示不限制。
+
+`activity_enable` 关闭后不再写状态文件，跟踪与上限判定同时失效。
+
 ## 知识库命令
 
 以下命令仅 QQ 私聊中的 AstrBot 管理员可用：

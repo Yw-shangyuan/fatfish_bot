@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 .DS_Store
 *.log
+
+# Runtime state: never a source artifact.
+ops/llm_activity.json
+ops/.recovery-state.json
+ops/.recover-snowluma.lock

@@ -29,6 +29,21 @@
     "description": "每日记忆整理时间，24 小时制 HH:MM，按服务器本地时区",
     "default": "03:30"
   },
+  "activity_enable": {
+    "type": "bool",
+    "description": "是否把每次请求的阶段和耗时写入状态文件，供 8765 面板读取",
+    "default": true
+  },
+  "activity_file": {
+    "type": "string",
+    "description": "LLM 请求活动状态文件路径，面板与插件共用此路径",
+    "default": "/home/ubuntu/ops/llm_activity.json"
+  },
+  "llm_total_deadline_sec": {
+    "type": "int",
+    "description": "单次提问的总时长上限（秒）；超出后剥除本轮工具并要求直接作答，0 表示不限制",
+    "default": 150
+  },
   "pending_retention_days": {
     "type": "int",
     "description": "成功总结后的短期记录保留天数；未处理记录不会自动删除",
