@@ -389,9 +389,19 @@ def activity_view():
         "deadline": deadline,
         "last_duration": None,
         "last_rounds": None,
+        "items": [],
     }
     if ages:
-        worst_age, worst_entry = max(ages, key=lambda item: item[0])
+        items = sorted(ages, key=lambda item: item[0], reverse=True)
+        summary["items"] = [
+            {
+                "who": str(entry.get("who") or "未知会话")[:80],
+                "label": phase_label(entry),
+                "age": round(age, 1),
+            }
+            for age, entry in items
+        ]
+        worst_age, worst_entry = items[0]
         summary["worst"] = round(worst_age, 1)
         summary["label"] = phase_label(worst_entry)
     if last:
@@ -418,6 +428,7 @@ def status_json():
             "k": info.get("count", 0),
             "e": info.get("worst"),
             "g": info.get("label", ""),
+            "w": info.get("items", []),
             "d": info.get("deadline", 0),
             "l": info.get("last_duration"),
             "o": info.get("last_rounds"),
@@ -494,9 +505,99 @@ def tools_card(token):
 
 def live_js(token):
     """Poll status independently and submit actions without blocking the page."""
-    return (
-"<script>(function(){\nvar S='" + "/" + token + "/status" + "';\nvar A='" + "/" + token + "/act" + '\';\nvar lastAction=0;\nvar polling=false;\nfunction G(i){return document.getElementById(i);}\nfunction pad(n){return (n<10?\'0\':\'\')+n;}\nfunction fmt(s){if(s==null)return\'—\';var h=Math.floor(s/3600);return h+\':\'+pad(Math.floor(s%3600/60))+\':\'+pad(s%60);}\nfunction sendAction(name){\n  var body=new URLSearchParams();\n  body.set(\'act\',name);\n  fetch(A,{method:\'POST\',headers:{\'Content-Type\':\'application/x-www-form-urlencoded;charset=UTF-8\'},body:body.toString(),cache:\'no-store\',keepalive:true,credentials:\'same-origin\'}).catch(function(){});\n}\ndocument.addEventListener(\'click\',function(ev){\n  var b=ev.target.closest(\'button[name="act"][form="panel"]\');\n  if(!b||ev.defaultPrevented)return;\n  ev.preventDefault();\n  if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;\n  var now=Date.now();\n  if(now-lastAction<1500)return;\n  lastAction=now;\n  sendAction(b.value);\n  var n=G(\'actionnote\');\n  if(n){n.style.display=\'block\';n.textContent=\'已尝试下发指令，实际状态以页面显示为准。\';}\n});\nvar panel=document.getElementById(\'panel\');\nif(panel){panel.addEventListener(\'submit\',function(ev){ev.preventDefault();});}\nfunction tick(){\n  if(polling)return;\n  polling=true;\n  var controller=new AbortController();\n  var timer=setTimeout(function(){controller.abort();},4000);\n  fetch(S,{cache:\'no-store\',signal:controller.signal,credentials:\'same-origin\'})\n  .then(function(r){return r.json();})\n  .then(function(j){\n    var map={active:\'🟢 运行中\',activating:\'🟡 启动中\',inactive:\'🔴 已停止\',failed:\'🔴 failed\',unknown:\'⚪ 未知\'};\n    var d=G(\'astdot\'),u=G(\'astup\'),h=G(\'asthint\');\n    if(d)d.textContent=map[j.a]||(\'🔴 \'+j.a);\n    if(u)u.textContent=j.a===\'active\'?fmt(j.u):\'—\';\n    var t=\'\';\n    if(j.r&&(j.s-j.r)<60){\n      if(j.a!==\'active\'&&j.s<j.r+25){t=\'🔄 重启进行中… 约剩 \'+Math.max(0,Math.ceil(j.r+25-j.s))+\' 秒\';}\n      else if(j.a===\'active\'&&j.u!=null&&j.u<=45){t=\'✅ 重启完成，新进程已运行 \'+fmt(j.u);}\n    }\n    if(h){h.style.display=t?\'block\':\'none\';h.textContent=t;}\n    var th=G(\'thline\');\n    if(th){\n      var tt=\'\';\n      if(j.k>0){tt=\'🤔 处理中 \'+j.k+\' 个请求，最久 \'+Math.round(j.e)+\'s（\'+j.g+\'）\';if(j.d&&j.e>=j.d){tt+=\' · 已达总时长上限\';}th.style.color=(j.d&&j.e>=j.d)?\'#ff8a8a\':\'#ffd479\';}\n      else if(j.l!=null){tt=\'🫧 空闲 · 上次回答 \'+Math.round(j.l)+\'s（\'+j.o+\' 轮模型往返）\';th.style.color=\'#8fb0c8\';}\n      else{tt=\'🫧 空闲 · 暂无请求记录\';th.style.color=\'#8fb0c8\';}\n      th.style.display=\'block\';th.textContent=tt;\n    }\n    var sn=G(\'snhint\');\n    if(sn){\n      if(j.n){sn.style.display=\'block\';sn.textContent=\'SnowLuma：\'+j.n;sn.style.color=(j.q===false)?\'#ff8a8a\':((j.q===true)?\'#9be29b\':\'#ffd479\');}\n      else{sn.style.display=\'none\';}\n    }\n  })\n  .catch(function(){var d=G(\'astdot\');if(d)d.textContent=\'⚪ 连接失败\';})\n  .finally(function(){clearTimeout(timer);polling=false;setTimeout(tick,2000);});\n}\ntick();\n})();</script>'
-    )
+    base = "/" + token
+    script = r"""<script>(function(){
+var S='__BASE__/status';
+var A='__BASE__/act';
+var lastAction=0;
+var polling=false;
+function G(i){return document.getElementById(i);}
+function pad(n){return (n<10?'0':'')+n;}
+function fmt(s){if(s==null)return'—';var h=Math.floor(s/3600);return h+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);}
+function sendAction(name){
+  var body=new URLSearchParams();
+  body.set('act',name);
+  fetch(A,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:body.toString(),cache:'no-store',keepalive:true,credentials:'same-origin'}).catch(function(){});
+}
+document.addEventListener('click',function(ev){
+  var b=ev.target.closest('button[name="act"][form="panel"]');
+  if(!b||ev.defaultPrevented)return;
+  ev.preventDefault();
+  if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;
+  var now=Date.now();
+  if(now-lastAction<1500)return;
+  lastAction=now;
+  sendAction(b.value);
+  var n=G('actionnote');
+  if(n){n.style.display='block';n.textContent='已尝试下发指令，实际状态以页面显示为准。';}
+});
+var panel=document.getElementById('panel');
+if(panel){panel.addEventListener('submit',function(ev){ev.preventDefault();});}
+function renderThinking(j){
+  var th=G('thline');
+  if(!th)return;
+  th.innerHTML='';
+  if(j.k>0){
+    var list=(j.w&&j.w.length)?j.w:null;
+    if(list){
+      for(var i=0;i<list.length;i++){
+        var it=list[i]||{};
+        var line=document.createElement('div');
+        var age=Math.round(Number(it.age)||0);
+        var text='🤔 '+(it.who||'未知会话')+' · '+(it.label||'')+' · '+age+'s';
+        var over=!!(j.d&&age>=j.d);
+        if(over){text+=' · 已达总时长上限';}
+        line.textContent=text;
+        line.style.color=over?'#ff8a8a':'#ffd479';
+        line.style.marginTop=i?'2px':'0';
+        th.appendChild(line);
+      }
+    }else{
+      var tt='🤔 处理中 '+j.k+' 个请求，最久 '+Math.round(j.e)+'s（'+j.g+'）';
+      if(j.d&&j.e>=j.d){tt+=' · 已达总时长上限';}
+      th.textContent=tt;
+      th.style.color=(j.d&&j.e>=j.d)?'#ff8a8a':'#ffd479';
+    }
+  }else if(j.l!=null){
+    th.textContent='🫧 空闲 · 上次回答 '+Math.round(j.l)+'s（'+j.o+' 轮模型往返）';
+    th.style.color='#8fb0c8';
+  }else{
+    th.textContent='🫧 空闲 · 暂无请求记录';
+    th.style.color='#8fb0c8';
+  }
+  th.style.display='block';
+}
+function tick(){
+  if(polling)return;
+  polling=true;
+  var controller=new AbortController();
+  var timer=setTimeout(function(){controller.abort();},4000);
+  fetch(S,{cache:'no-store',signal:controller.signal,credentials:'same-origin'})
+  .then(function(r){return r.json();})
+  .then(function(j){
+    var map={active:'🟢 运行中',activating:'🟡 启动中',inactive:'🔴 已停止',failed:'🔴 failed',unknown:'⚪ 未知'};
+    var d=G('astdot'),u=G('astup'),h=G('asthint');
+    if(d)d.textContent=map[j.a]||('🔴 '+j.a);
+    if(u)u.textContent=j.a==='active'?fmt(j.u):'—';
+    var t='';
+    if(j.r&&(j.s-j.r)<60){
+      if(j.a!=='active'&&j.s<j.r+25){t='🔄 重启进行中… 约剩 '+Math.max(0,Math.ceil(j.r+25-j.s))+' 秒';}
+      else if(j.a==='active'&&j.u!=null&&j.u<=45){t='✅ 重启完成，新进程已运行 '+fmt(j.u);}
+    }
+    if(h){h.style.display=t?'block':'none';h.textContent=t;}
+    renderThinking(j);
+    var sn=G('snhint');
+    if(sn){
+      if(j.n){sn.style.display='block';sn.textContent='SnowLuma：'+j.n;sn.style.color=(j.q===false)?'#ff8a8a':((j.q===true)?'#9be29b':'#ffd479');}
+      else{sn.style.display='none';}
+    }
+  })
+  .catch(function(){var d=G('astdot');if(d)d.textContent='⚪ 连接失败';})
+  .finally(function(){clearTimeout(timer);polling=false;setTimeout(tick,2000);});
+}
+tick();
+})();</script>"""
+    return script.replace("__BASE__", base)
 
 def memory_card():
     return (

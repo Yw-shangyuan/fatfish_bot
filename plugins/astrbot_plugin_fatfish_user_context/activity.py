@@ -151,10 +151,11 @@ class ActivityTracker:
             return False
         return is_expired(entry.get("started"), self.deadline_sec)
 
-    def enter(self, umo: str | None, *, private: bool = True) -> None:
+    def enter(self, umo: str | None, *, private: bool = True, who: str = "") -> None:
         if not self.enabled:
             return
         key = session_key(umo)
+        who_text = str(who or "")[:80]
 
         def mutate(payload, now):
             payload["active"][key] = {
@@ -165,6 +166,7 @@ class ActivityTracker:
                 "tool": "",
                 "private": bool(private),
                 "degraded": False,
+                "who": who_text,
             }
 
         self._mutate(mutate)
@@ -242,6 +244,7 @@ class ActivityTracker:
                 "duration": duration,
                 "rounds": int(entry.get("rounds", 0)),
                 "degraded": bool(entry.get("degraded")),
+                "who": str(entry.get("who") or "")[:80],
                 "finished": now,
             }
 

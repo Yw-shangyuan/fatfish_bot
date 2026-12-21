@@ -41,8 +41,8 @@
   },
   "llm_total_deadline_sec": {
     "type": "int",
-    "description": "单次提问的总时长上限（秒）；超出后剥除本轮工具并要求直接作答，0 表示不限制",
-    "default": 150
+    "description": "单次提问的总时长上限（秒）；超出后剥除本轮工具并要求直接作答，0 表示不限制（当前设为不限制）",
+    "default": 0
   },
   "pending_retention_days": {
     "type": "int",
@@ -71,7 +71,7 @@
   },
   "max_memory_chars": {
     "type": "int",
-    "description": "单次请求最多注入的用户记忆字符数，0 表示不截断",
-    "default": 6000
+    "description": "单次请求最多注入的用户记忆字符数，0 表示不截断（长期记忆硬上限见 memory.py MAX_MEMORY_CHARS=1500）",
+    "default": 2000
   }
 }

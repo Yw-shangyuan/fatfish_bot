@@ -32,9 +32,11 @@ PLUGIN_NAME = "astrbot_plugin_fatfish_user_context"
 DEFAULT_DATA_DIR = "/home/ubuntu/AstrBot/data/fatfish_user_context"
 DEFAULT_EXPORT_DIR = "/home/ubuntu/exports/fatfish_user_context"
 DEFAULT_ACTIVITY_FILE = "/home/ubuntu/ops/llm_activity.json"
-DEFAULT_DEADLINE_SEC = 150
+DEFAULT_DEADLINE_SEC = 0
 DEFAULT_PERSONA_ID = "宇文尚元的蓝色大肥鱼"
 REQUEST_INJECTED_ATTR = "_fatfish_user_context_injected"
+INJECT_CHARS_ATTR = "_fatfish_user_context_inject_chars"
+INJECT_WARN_CHARS = 3500
 KB_STATE_KEY = "fatfish_user_context_kb_state"
 DEADLINE_NOTE = (
     "\n\n[处理时间已达上限] 本次请求已超过总时长预算。"
@@ -255,12 +257,33 @@ class FatFishUserContext(Star):
                 name="fatfish-user-memory-daily",
             )
 
+    @staticmethod
+    def _activity_who(event: AstrMessageEvent) -> str:
+        """Build a short human-readable label for the account running this request."""
+        try:
+            name = str(event.get_sender_name() or "").strip()
+            sid = str(event.get_sender_id() or "").strip()
+            gid = str(event.get_group_id() or "").strip()
+        except Exception:
+            return ""
+        base = f"群 {gid}" if gid else "私聊"
+        if name and sid:
+            label = f"{base} · {name}({sid})"
+        elif sid:
+            label = f"{base} · {sid}"
+        elif name:
+            label = f"{base} · {name}"
+        else:
+            label = base
+        return label[:80]
+
     async def _activity_enter(self, event: AstrMessageEvent) -> None:
         try:
             await asyncio.to_thread(
                 self.activity.enter,
                 event.unified_msg_origin,
                 private=not bool(event.get_group_id()),
+                who=self._activity_who(event),
             )
         except Exception as exc:
             logger.warning(f"[activity] 记录请求开始失败：{type(exc).__name__}: {exc}")
@@ -333,6 +356,8 @@ class FatFishUserContext(Star):
         qq = self._event_qq(event)
         if qq is None:
             return
+        guidance_chars = 0
+        user_chars = 0
         if self._memory_enabled():
             try:
                 guidance_overlay = build_owner_guidance_prompt(
@@ -340,6 +365,7 @@ class FatFishUserContext(Star):
                     max_chars=self._max_chars("max_guidance_chars", 6000),
                 )
                 if guidance_overlay:
+                    guidance_chars = len(guidance_overlay)
                     req.system_prompt = f"{req.system_prompt or ''}{guidance_overlay}"
             except StoreError as exc:
                 logger.error(f"[user_context] 主人指导读取失败：{exc}")
@@ -349,6 +375,7 @@ class FatFishUserContext(Star):
             logger.error(f"[user_context] 绑定配置无效，已拒绝注入用户资料：{exc}")
             return
         if binding is None or not binding["enabled"]:
+            self._log_inject_chars(event, guidance_chars, user_chars)
             return
         try:
             documents = self.store.load_user_documents(qq)
@@ -362,7 +389,38 @@ class FatFishUserContext(Star):
             max_memory_chars=self._max_chars("max_memory_chars", 6000),
         )
         if overlay:
+            user_chars = len(overlay)
             req.system_prompt = f"{req.system_prompt or ''}{overlay}"
+        self._log_inject_chars(event, guidance_chars, user_chars)
+
+    def _log_inject_chars(self, event: AstrMessageEvent, guidance_chars: int, user_chars: int) -> None:
+        total = guidance_chars + user_chars
+        try:
+            event.set_extra(INJECT_CHARS_ATTR, total)
+        except Exception:
+            pass
+        logger.info(
+            f"[user_context] 注入字符 guidance={guidance_chars} user={user_chars} total={total}"
+        )
+        if total > INJECT_WARN_CHARS:
+            logger.warning(
+                f"[user_context] 单轮注入字符 {total} 超过阈值 {INJECT_WARN_CHARS}，请检查长期记忆或主人指导是否膨胀"
+            )
+
+    @filter.on_llm_response()
+    async def log_llm_usage(self, event: AstrMessageEvent, response) -> None:
+        try:
+            usage = getattr(response, "usage", None)
+            if usage is None:
+                return
+            injected = event.get_extra(INJECT_CHARS_ATTR, 0)
+            logger.info(
+                f"[user_context] llm usage input_other={usage.input_other} "
+                f"input_cached={usage.input_cached} output={usage.output} "
+                f"total={usage.total} injected_chars={injected}"
+            )
+        except Exception as exc:
+            logger.debug(f"[user_context] 记录 usage 失败：{exc}")
 
     @filter.on_using_llm_tool()
     async def track_tool_start(self, event: AstrMessageEvent, *args) -> None:
