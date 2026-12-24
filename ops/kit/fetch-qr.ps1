@@ -4,7 +4,7 @@
 # server grabber quietly (refresh click + screenshot + crop), stage 2 scp's
 # the small png file. Both legs are individually proven reliable.
 
-$KEY  = Join-Path $PSScriptRoot "napcat_tunnel"
+$KEY  = Join-Path $PSScriptRoot "snowluma_tunnel"
 $SRV  = "ubuntu@101.34.204.107"
 $OUT  = Join-Path $PSScriptRoot "fish_qr.png"
 

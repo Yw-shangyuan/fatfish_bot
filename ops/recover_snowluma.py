@@ -71,6 +71,8 @@ class HealthSnapshot:
     login_ok: bool | None
     login_detail: str = ""
     hook_unavailable: bool = False
+    # 核心服务非 active 时 6199 必然无监听，WS 为零不能当作协议容器故障的证据。
+    astrbot_active: bool = True
 
     @property
     def duplicate_qq(self) -> bool:
@@ -85,8 +87,15 @@ class HealthSnapshot:
             and self.login_ok is True
         )
 
+    def blocked_by_core(self) -> bool:
+        """True when the missing WS link is fully explained by the core service being down."""
+        return self.container_running and self.ws_connections == 0 and not self.astrbot_active
+
     def recoverable_reason(self) -> str:
         if not self.container_running or self.ws_connections > 0:
+            return ""
+        # 核心侧故障不在协议容器的自愈范围内：重启容器只会连带丢掉仍然有效的登录态。
+        if not self.astrbot_active:
             return ""
         reasons = []
         if self.duplicate_qq:
@@ -175,6 +184,15 @@ def _hook_unavailable() -> bool:
         return False
 
 
+def _astrbot_active() -> bool:
+    """Report whether the core service is running; unknown state is treated as down."""
+    try:
+        result = run_command(["systemctl", "is-active", "astrbot"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (result.stdout or "").strip() == "active"
+
+
 def snapshot() -> HealthSnapshot:
     running = _container_running()
     if not running:
@@ -189,6 +207,7 @@ def snapshot() -> HealthSnapshot:
         login_ok=login_ok,
         login_detail=login_detail,
         hook_unavailable=_hook_unavailable(),
+        astrbot_active=_astrbot_active(),
     )
 
 
@@ -270,6 +289,16 @@ def recover(reason: str, source: str = "manual") -> dict[str, Any]:
                 before=before,
                 after=before,
             )
+        if before.blocked_by_core():
+            return _finish(
+                attempted=False,
+                success=False,
+                reason="astrbot_down",
+                source=source,
+                detail="AstrBot 服务非 active：6199 无监听属于核心侧故障，不重启协议容器",
+                before=before,
+                after=None,
+            )
         recoverable = before.recoverable_reason()
         if not recoverable:
             return _finish(
@@ -349,6 +378,12 @@ def maybe_auto_recover(now: float | None = None) -> dict[str, Any] | None:
 
     reason = current.recoverable_reason()
     if not reason:
+        if current.blocked_by_core():
+            last_skip = float(state.get("last_core_skip", 0) or 0)
+            if not last_skip or current_time - last_skip >= COOLDOWN_SECONDS:
+                state["last_core_skip"] = current_time
+                save_state(state)
+                append_log("recovery_skipped", reason="astrbot_down", before=current.public_dict())
         if state.get("fail_count"):
             state["fail_count"] = 0
             save_state(state)

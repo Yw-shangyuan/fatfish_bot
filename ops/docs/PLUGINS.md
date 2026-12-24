@@ -40,7 +40,7 @@ astrbot.service（systemd，Restart=always/5s，WorkingDirectory=/home/ubuntu/As
 先读这三条，否则会误判：
 
 1. **AstrBot 不直连 QQ**。协议端是 snowluma，它反向连 AstrBot 的 6199。重启 astrbot 会让该连接短暂 ECONNREFUSED，属预期，约 10 秒恢复。
-2. **适配器名 `napcat-qq` 是历史遗留标签**。`data/cmd_config.json` 的 `platform` 两项：`No.1`(type=`qq_official`) 与 `napcat-qq`(type=`aiocqhttp`，name=QQ-NapCat)，均 `enable=true`。`napcat` 与 `napcat-old-hostbak` 两个容器已 `Exited (137)`，保留仅作回滚。查 `:6159` 连接数为 0 属正常。
+2. **适配器 id 为 `snowluma-qq`**（2026-12-22 由历史标签 `napcat-qq` 迁移改名）。`data/cmd_config.json` 的 `platform` 两项：`No.1`(type=`qq_official`，enable=false) 与 `snowluma-qq`(type=`aiocqhttp`，name=QQ-SnowLuma)。NapCat 容器已删除，协议端只有 SnowLuma。
 3. **工具改动不需重启，插件改动需重启**。沙箱每次调用起新进程，读的就是磁盘新代码；插件常驻 AstrBot 进程内。
 
 ### 1.1 一个贯穿全局的事实：三个插件共享同一条出站通道

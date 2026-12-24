@@ -86,10 +86,9 @@ class FatFishUserContext(Star):
             return False
         platform_name = str(event.get_platform_name() or "").lower()
         platform_id = str(event.get_platform_id() or "").lower()
-        return platform_name in {"aiocqhttp", "napcat", "qq"} or platform_id in {
+        return platform_name in {"aiocqhttp", "qq"} or platform_id in {
             "aiocqhttp",
-            "napcat",
-            "napcat-qq",
+            "snowluma-qq",
             "qq",
         }
 

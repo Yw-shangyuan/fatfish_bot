@@ -102,7 +102,7 @@
 6. 备份脚本 backup-data.sh 备份范围**不含** `/home/ubuntu/fishbox`，需要的话自己加进 tar 列表。
 7. `selftest.py` 在工具目录裸跑**必定失败**：卡表实际在 `cache/hearthstone_deck/cards_zhcn.json`，工具目录里没有，脚本会去联网重下 10MB；而且它从不打印子进程 stderr，失败只剩一句 `JSONDecodeError`。可用跑法：先把卡表软链进一个空目录，再把 `main.py` 与 `selftest.py` 拷进去执行。此坑早于本次改动存在（已用改动前的备份件 A/B 对照确认），不是回归。
 8. 本文档旧版与 `接入须知.md`、`SERVER.md`、`SERVICES.md` 均称「sudo 不可用」，**与实测不符**：`sudo -n -l` 返回 `(ALL) NOPASSWD: ALL`。相关表述已统一改成「能力可用、按约定不擅自用」。
-9. 当前 QQ 协议端是 **snowluma**（`motricseven7/snowluma:latest`），它作为 OneBot WS-Client 主动连 AstrBot 的 `ws://127.0.0.1:6199/ws`；`napcat` 与 `napcat-old-hostbak` 已 `Exited (137)` 六天。AstrBot 里适配器名仍显示 `napcat-qq`，只是旧标签，别据此判断在用 napcat。
+9. 当前 QQ 协议端是 **snowluma**（`motricseven7/snowluma:latest`），它作为 OneBot WS-Client 主动连 AstrBot 的 `ws://127.0.0.1:6199/ws`；`napcat` 与 `napcat-old-hostbak` 已 `Exited (137)` 六天。AstrBot 里适配器 id 已于 2026-12-22 统一为 `snowluma-qq`（原 `napcat-qq` 及其白名单/历史键/工作区均已迁移）。
 10. 在 `tools/<name>/` 下执行 `py_compile` 会生成 `__pycache__`，与沙箱的只读约定不符，改完记得清掉。
 11. 本次改动前的原文件都备份为同名 `*.bak-20261102`（插件与工具两处）。回滚：`cp` 回原名，插件侧需再重启 astrbot，工具侧不需要。
 

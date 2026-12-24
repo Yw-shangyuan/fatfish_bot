@@ -95,9 +95,13 @@
   "KB_CONTEXT_NAMES": {
     "description": "【知识库】选择要检索的知识库",
     "type": "list",
-    "items": {"type": "string"},
+    "items": {
+      "type": "string"
+    },
     "_special": "select_knowledgebase",
-    "default": ["大肥鱼人设"],
+    "default": [
+      "大肥鱼人设"
+    ],
     "hint": "从下拉列表多选已有知识库，无需手打库名；留空表示不检索任何库。"
   },
   "KB_CONTEXT_TOP_K": {
@@ -726,13 +730,23 @@
   "PROACTIVE_FAVORITE_STRONG_KEYWORDS": {
     "description": "【主动行为】强相关偏爱关键词",
     "type": "list",
-    "default": ["大肥鱼", "DeepSeek娘", "DeepSeek拟人", "DeepSeek鲸鱼娘"],
+    "default": [
+      "大肥鱼",
+      "DeepSeek娘",
+      "DeepSeek拟人",
+      "DeepSeek鲸鱼娘"
+    ],
     "hint": "命中后默认在模型原评分基础上 +2，最高不超过10分。"
   },
   "PROACTIVE_FAVORITE_WEAK_KEYWORDS": {
     "description": "【主动行为】弱相关偏爱关键词",
     "type": "list",
-    "default": ["DeepSeek", "鲸鱼娘", "AI娘二创", "大肥鱼二创"],
+    "default": [
+      "DeepSeek",
+      "鲸鱼娘",
+      "AI娘二创",
+      "大肥鱼二创"
+    ],
     "hint": "命中后默认在模型原评分基础上 +1，最高不超过10分。"
   },
   "PROACTIVE_FAVORITE_STRONG_BONUS": {
@@ -1534,7 +1548,7 @@
     "description": "【恶意告警】接收通知的 QQ 私聊 UMO（从 AstrBot 日志或读空气插件的 UMO 注册表获取）",
     "type": "string",
     "default": "",
-    "hint": "格式示例：FriendMessage_napcat_123456789 — 不填则无法发送通知"
+    "hint": "格式示例：snowluma-qq:FriendMessage:123456789 — 不填则无法发送通知"
   },
   "ABUSE_ALERT_SCORE_THRESHOLD": {
     "description": "【恶意告警】触发告警的 score_delta 阈值",
@@ -1852,14 +1866,18 @@
   "QQ_VIEW_WHITELIST_PERSONAS": {
     "description": "【只读查看器】允许查看的人格名白名单",
     "type": "list",
-    "items": {"type": "string"},
+    "items": {
+      "type": "string"
+    },
     "default": [],
     "hint": "为空=任何人格都不可查看。由 /qq白名单 +人格:<名> 增删。查看类指令仅限主人私聊。"
   },
   "QQ_VIEW_WHITELIST_KBS": {
     "description": "【只读查看器】允许查看的知识库白名单",
     "type": "list",
-    "items": {"type": "string"},
+    "items": {
+      "type": "string"
+    },
     "default": [],
     "hint": "为空=任何知识库都不可查看。由 /qq白名单 +知识库:<名> 增删。查看类指令仅限主人私聊。"
   },

@@ -33,7 +33,7 @@ astrbot_runtime: v4.29.1 (from server logs; official open source, not in this re
 astrbot_snapshot_commit: $SNAP (working tree of /home/ubuntu/AstrBot, fork baseline; upstream commit e5e21b7)
 astrbot_snapshot_repo: fish-astrbot on GitHub (Yw-shangyuan) and Gitee (YwShangyuan)
 qq_protocol_endpoint: motricseven7/snowluma:latest (container: snowluma)
-note: platform id napcat-qq is a legacy label; adapter type = aiocqhttp
+note: platform id snowluma-qq; adapter type = aiocqhttp
 plugin: astrbot_plugin_bilibili_ai_bot
 67c7161
 https://github.com/chenluQwQ/astrbot_plugin_bilibili_ai_bot.git

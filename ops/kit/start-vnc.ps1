@@ -1,7 +1,7 @@
 # FatFish remote desktop (noVNC) launcher - proven pattern: Start-Process ssh
 $ErrorActionPreference = 'Continue'
 $cmd = $args[0]
-$key = Join-Path $PSScriptRoot 'napcat_tunnel'
+$key = Join-Path $PSScriptRoot 'snowluma_tunnel'
 $running = Get-Process ssh -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*ssh*' }
 $probe = Test-NetConnection -ComputerName 127.0.0.1 -Port 6081 -WarningAction SilentlyContinue
 if (-not $probe.TcpTestSucceeded) {

@@ -59,7 +59,7 @@ def check_main_kb_lifecycle(store: UserContextStore, qq: str) -> None:
         def __init__(self, sender):
             self.sender = sender
             self.platform_name = "aiocqhttp"
-            self.platform_id = "napcat-qq"
+            self.platform_id = "snowluma-qq"
             self.unified_msg_origin = "test:private"
 
         def get_group_id(self):

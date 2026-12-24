@@ -53,6 +53,6 @@ git -C /home/ubuntu/bot-src     ls-remote --heads gitee  main
 
 | 平台 id | 适配器 type | 真实协议端 |
 |:--|:--|:--|
-| napcat-qq | aiocqhttp（OneBot v11） | SnowLuma，容器 motricseven7/snowluma:latest |
+| snowluma-qq | aiocqhttp（OneBot v11） | SnowLuma，容器 motricseven7/snowluma:latest |
 
-id 里的 napcat 是历史标签（NapCat 会顶号，已弃用）。改 id 会让所有 napcat-qq:FriendMessage:* 白名单条目与 conversations 历史 key 失配，故保持不改，只在此登记事实。
+2026-12-22 已把平台 id 从历史标签 napcat-qq 统一改为 snowluma-qq，白名单、conversations/user_id、preferences、umo_aliases、provider_stats 与 workspaces 目录同步迁移。NapCat 协议端已于 2026-11-19 弃用。

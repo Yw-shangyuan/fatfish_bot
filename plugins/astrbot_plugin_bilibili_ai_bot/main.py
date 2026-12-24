@@ -99,8 +99,8 @@ QQ_ADAPTER_NAMES = {"aiocqhttp"}
 def _is_qq_event(event) -> bool:
     """是否 QQ 通道事件：按适配器类型判定。
 
-    平台 id 叫 napcat-qq 只是历史标签，实际协议端是 SnowLuma，
-    二者都通过 OneBot v11（aiocqhttp）接入，故不能按 id 字符串判定。
+    平台 id 为 snowluma-qq，实际协议端是 SnowLuma，
+    通过 OneBot v11（aiocqhttp）接入，故按适配器类型判定而非 id 字符串。
     """
     try:
         return str(event.get_platform_name()) in QQ_ADAPTER_NAMES
@@ -1893,7 +1893,7 @@ class BiliBiliBot(Star, UtilsMixin, LLMMixin, VisionMixin, MemoryMixin, Affectio
                 yield event.plain_result("QQ号得是数字：/qq联系人 +123456 [备注]")
                 return
             note = " ".join(toks[2:])[:30] if len(toks) > 2 else ""
-            plat = str(event.unified_msg_origin).split(":")[0].strip() or "napcat-qq"
+            plat = str(event.unified_msg_origin).split(":")[0].strip() or "snowluma-qq"
             entry = f"{plat}:FriendMessage:{uid}"
             wl = [str(x).strip() for x in (ps.get("id_whitelist") or []) if str(x).strip()]
             if entry in wl:

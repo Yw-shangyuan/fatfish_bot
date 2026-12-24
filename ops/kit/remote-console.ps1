@@ -6,8 +6,8 @@
 
 $ErrorActionPreference = "Continue"
 $Server  = "ubuntu@101.34.204.107"
-$KeyFile = Join-Path $PSScriptRoot "napcat_tunnel"
-$PidFile = Join-Path $env:TEMP "napcat_tunnel_ssh.pid"
+$KeyFile = Join-Path $PSScriptRoot "snowluma_tunnel"
+$PidFile = Join-Path $env:TEMP "snowluma_tunnel_ssh.pid"
 
 function SshCmd([string]$remote) {
     & ssh -i "$KeyFile" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $Server $remote
@@ -20,7 +20,7 @@ function PortInUse([int]$p) {
 
 function Start-Tunnel {
     if (-not (Test-Path $KeyFile)) {
-        Write-Host "[X] key file 'napcat_tunnel' not found. Run menu [4] first." -ForegroundColor Red
+        Write-Host "[X] key file 'snowluma_tunnel' not found. Run menu [4] first." -ForegroundColor Red
         return $false
     }
     if (PortInUse 6185) {
@@ -91,7 +91,7 @@ echo '=== DONE ==='
 function Do-SetupKey {
     if (-not (Test-Path $KeyFile)) {
         Write-Host "[*] generating key pair ..." -ForegroundColor Cyan
-        Start-Process ssh-keygen -ArgumentList @("-t","ed25519","-C","napcat-tunnel","-N","`"`"","-f","`"$KeyFile`"") -Wait -NoNewWindow
+        Start-Process ssh-keygen -ArgumentList @("-t","ed25519","-C","snowluma-tunnel","-N","`"`"","-f","`"$KeyFile`"") -Wait -NoNewWindow
     }
     $pub = (Get-Content "$KeyFile.pub" -Raw).Trim()
     $tag = $pub.Substring(0, 40)
