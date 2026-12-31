@@ -7,3 +7,8 @@ __pycache__/
 ops/llm_activity.json
 ops/.recovery-state.json
 ops/.recover-snowluma.lock
+
+# Never track operational backups or raw config snapshots.
+ops/backups/
+ops/form_assets/
+ops/**/cmd_config*
