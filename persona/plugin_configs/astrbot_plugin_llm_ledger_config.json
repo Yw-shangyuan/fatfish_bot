@@ -1,0 +1,5 @@
+{
+  "enable": true,
+  "ledger_dir": "/home/ubuntu/AstrBot/data/logs/llm_ledger",
+  "shard_max_mb": 5
+}

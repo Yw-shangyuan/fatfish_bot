@@ -1,0 +1,78 @@
+{
+  "enable_rules": {
+    "type": "bool",
+    "description": "是否启用群聊纯规则门卫（静音闸门不受影响）",
+    "default": true
+  },
+  "QQ_QUIET_HOURS": {
+    "type": "string",
+    "description": "群聊静默时段 HH:MM-HH:MM（跨午夜支持）",
+    "default": "00:50-07:30"
+  },
+  "QQ_NEED_AT": {
+    "type": "bool",
+    "description": "群聊需要 @ 才回复（命令除外）",
+    "default": true
+  },
+  "QQ_GROUP_MUTE": {
+    "type": "bool",
+    "description": "群聊全禁（仅主人 @ 豁免）",
+    "default": false
+  },
+  "QQ_RATE_PER_MIN": {
+    "type": "int",
+    "description": "每分钟最大放行条数，0 关闭",
+    "default": 10
+  },
+  "QQ_RATE_COOLDOWN_SEC": {
+    "type": "int",
+    "description": "触发限流后冷却秒数",
+    "default": 180
+  },
+  "QQ_GROUP_OWNER_WILLING": {
+    "type": "int",
+    "description": "兼容保留项（不触发模型打分）",
+    "default": 35
+  },
+  "QQ_GROUP_GUEST_WILLING": {
+    "type": "int",
+    "description": "兼容保留项（不触发模型打分）",
+    "default": 20
+  },
+  "QQ_GROUP_OWNER_CTX": {
+    "type": "int",
+    "description": "兼容保留项（仅存档）",
+    "default": 5
+  },
+  "QQ_ACTIVE_SCORE": {
+    "type": "int",
+    "description": "兼容保留项（仅存档）",
+    "default": 30
+  },
+  "QQ_MODE": {
+    "type": "string",
+    "description": "QQ 模式键名",
+    "default": "tieba"
+  },
+  "MODE_PERSONA_ID": {
+    "type": "string",
+    "description": "模式绑定的主人格 ID",
+    "default": "宇文尚元的蓝色大肥鱼"
+  },
+  "QQ_VIEW_WHITELIST_PERSONAS": {
+    "type": "list",
+    "items": {
+      "type": "string"
+    },
+    "description": "/qq人格 可查看人格白名单",
+    "default": []
+  },
+  "QQ_VIEW_WHITELIST_KBS": {
+    "type": "list",
+    "items": {
+      "type": "string"
+    },
+    "description": "/qq知识库 可查看知识库白名单",
+    "default": []
+  }
+}

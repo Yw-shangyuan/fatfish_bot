@@ -1,0 +1,5 @@
+name: astrbot_plugin_qq_gatekeeper
+display_name: QQ 门卫与通道后端
+desc: 纯规则 QQ 群消息门卫（静音、静默时段、要@、限流）与 /qq 系列管理命令后端，不做模型打分调用。
+author: FatFish
+version: 1.0.0

@@ -1,0 +1,17 @@
+{
+  "enable": {
+    "type": "bool",
+    "description": "是否启用模型调用账本",
+    "default": true
+  },
+  "ledger_dir": {
+    "type": "string",
+    "description": "账本环形分片文件所在目录（仅本地保存，不参与备份推送）",
+    "default": "/home/ubuntu/AstrBot/data/logs/llm_ledger"
+  },
+  "shard_max_mb": {
+    "type": "int",
+    "description": "单个分片文件的大小上限（MB），写满后切换到下一个分片并覆盖最旧分片",
+    "default": 5
+  }
+}

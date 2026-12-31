@@ -1,0 +1,16 @@
+{
+  "enable_rules": true,
+  "QQ_QUIET_HOURS": "00:50-07:30",
+  "QQ_NEED_AT": true,
+  "QQ_GROUP_MUTE": false,
+  "QQ_RATE_PER_MIN": 10,
+  "QQ_RATE_COOLDOWN_SEC": 180,
+  "QQ_GROUP_OWNER_WILLING": 35,
+  "QQ_GROUP_GUEST_WILLING": 20,
+  "QQ_GROUP_OWNER_CTX": 5,
+  "QQ_ACTIVE_SCORE": 30,
+  "QQ_MODE": "tieba",
+  "MODE_PERSONA_ID": "宇文尚元的蓝色大肥鱼",
+  "QQ_VIEW_WHITELIST_PERSONAS": [],
+  "QQ_VIEW_WHITELIST_KBS": []
+}

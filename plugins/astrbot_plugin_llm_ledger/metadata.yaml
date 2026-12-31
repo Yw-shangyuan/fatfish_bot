@@ -1,0 +1,5 @@
+name: astrbot_plugin_llm_ledger
+display_name: 模型调用账本
+desc: 统一记录所有 LLM 对话调用（模型、token、耗时、来源插件与成败），采用固定槽位环形分片自动淘汰最旧记录。
+author: FatFish
+version: 0.1.0
